@@ -1,4 +1,5 @@
 import os
+import sys
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -21,6 +22,23 @@ def main():
     args = parser.parse_args()
     messages = [types.Content(role="user", parts=[types.Part(text=args.user_prompt)])]
     
+    for _ in range(20):
+        response = generate_AI_response(client, messages)
+        for candidate in response.candidates or []:
+            messages.append(candidate.content)
+        function_responses = print_output(response, args.user_prompt, args.verbose)
+        if function_responses == None:
+            return 0
+        messages.append(types.Content(role="user", parts=function_responses))
+    print("""
+    =============================================
+    Execution halted, maximum iterations reached
+    =============================================
+    """)
+    return 1
+
+#Make a call to the AI API
+def generate_AI_response(client, messages):
     #Call the API
     response = client.models.generate_content(
         model="gemini-2.5-flash", 
@@ -28,9 +46,7 @@ def main():
         config=types.GenerateContentConfig(system_instruction=system_prompt, tools=[available_functions])
         )
     response._from_response
-
-    #Print output
-    print_output(response, args.user_prompt, args.verbose)    
+    return response
 
 
 #Format and print response output with optional format options
@@ -47,6 +63,7 @@ def print_output(response, prompt, verbose = False):
             print(f"Total tokens: {response.usage_metadata.prompt_token_count + response.usage_metadata.candidates_token_count}")
         if response.function_calls != None:
             results_list = []
+            function_call_results = None
             for func_call in response.function_calls:
                 #print(f"Calling function: {func_call.name}({func_call.args})")
                 function_call_results = call_function(func_call, True)
@@ -60,10 +77,13 @@ def print_output(response, prompt, verbose = False):
                     results_list.append(function_call_results.parts[0])
                     if verbose:
                         print(f"-> {function_call_results.parts[0].function_response.response}")
+            return function_call_results.parts or None
         else:
             print(f"Response:\n{response.text}")
+            return None
     except Exception as e:
         print(f"Error: Exception occured with description: {e}")
+        raise
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
